@@ -54,7 +54,23 @@ jobs:
           key: ${{ runner.os }}-buildx-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-buildx-
+      # DOCKER_USERNAME/DOCKER_PASSWORD are unset on this repo, and
+      # docker/login-action@v1 fails hard on empty values ("Username and
+      # password required"), which turned every run red even though pull
+      # requests never push. Resolve them first and skip login when absent.
+      - name: Resolve DockerHub credentials
+        id: dh
+        env:
+          DH_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          DH_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+        run: |
+          if [ -n "$DH_USERNAME" ] && [ -n "$DH_PASSWORD" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Login to DockerHub
+        if: steps.dh.outputs.present == 'true'
         uses: docker/login-action@v1
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
@@ -64,7 +80,7 @@ jobs:
           context: .
           file: Dockerfile
           platforms: linux/amd64,linux/arm/v7,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ github.event_name != 'pull_request' && steps.dh.outputs.present == 'true' }}
           tags: ${{ steps.prep.outputs.tags }}
           labels: |
             org.opencontainers.image.title=${{ fromJson(steps.repo.outputs.result).name }}
